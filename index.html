@@ -295,6 +295,7 @@ footer{color:var(--mut);font-size:12px;padding:6px 18px 0;text-align:center}
   <div id="fRepBox"><span class="lbl fl">How often</span><div class="seg" id="fRep"><button type="button" data-rep="One-time" aria-pressed="true">One-time</button><button type="button" data-rep="Repeating" aria-pressed="false">Repeating</button></div>
   <div id="fDaysBox" hidden><div class="stp"><button type="button" class="ib" id="fMinus" aria-label="One day fewer"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><b id="fDays">3 days</b><button type="button" class="ib" id="fPlus" aria-label="One day more"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg></button></div><div class="rep" id="fRepTxt"></div></div></div>
   <p class="note" id="fRepInfo" hidden></p>
+  <div id="fCkBox"><label class="lbl fl" for="fCk">Checklist</label><textarea class="in" id="fCk" maxlength="1500" placeholder="One step per line"></textarea></div>
   <label class="lbl fl" for="fRem">Remarks</label><textarea class="in" id="fRem" maxlength="600" placeholder="Optional"></textarea>
   <p class="err" id="fErr" role="alert"></p>
   <div class="acts"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn gold" id="fSave">Save task</button></div>
@@ -692,7 +693,7 @@ function openForm(t,preset={}){form=t?{...t}:null;$("fT").textContent=t?"Edit ta
   const st=t?t.start:preset.start??null,en=t?t.end:preset.end??(preset.start!=null?preset.start+60:null);
   $("fStart").value=st!=null?hhmm(st):"";$("fEnd").value=en!=null?hhmm(en):"";
   $("fGoal").innerHTML=weekGoalOptions(d,t?t.goal:preset.goal||"");
-  $("fRem").value=t?t.remarks:"";$("fRepBox").hidden=!!t;
+  $("fRem").value=t?t.remarks:"";$("fRepBox").hidden=!!t;$("fCk").value="";$("fCkBox").hidden=!!t;
   $("fRepInfo").hidden=!(t&&t.repeat==="Repeating");$("fRepInfo").textContent=t&&t.repeat==="Repeating"?"Part of a repeating task. Changes here apply to this day only.":"";
   fChips();openSheet("sForm");setTimeout(()=>{if(!t)$("fName").focus()},340)}
 function saveForm(){const name=$("fName").value.trim(),d=C.parseDate($("fDate").value);
@@ -706,8 +707,10 @@ function saveForm(){const name=$("fName").value.trim(),d=C.parseDate($("fDate").
     guard(async()=>{await put("task",[t]);if(t.event&&(t.k!==form.k||t.start!==form.start||t.end!==form.end||t.name!==form.name))cal=await calMove(t)}).then(()=>toast("Saved"+(cal==="moved"?", calendar updated":cal==="failed"?". The calendar event didn't update":"")));return}
   const id=newId("t"),dates=fRep==="Repeating"?C.seriesDates(d,fDays):[d];
   const recs=dates.map((x,i)=>({...base,id:i?id+"-"+(i+1):id,date:x,k:key(x),repeat:fRep,rdays:fRep==="Repeating"?fDays:0,series:fRep==="Repeating"?id:"",event:"",post:0,order:null}));
-  DB.task.list.push(...recs);render();
-  guard(()=>put("task",recs),recs.length>1?`Added for ${recs.length} days`:"Task added")}
+  const items=$("fCk").value.split("\n").map(x=>x.trim()).filter(Boolean).slice(0,30);
+  const cks=recs.flatMap(r=>items.map((it,i)=>({id:newId("c"),task:r.id,item:it,done:false,order:i+1})));
+  DB.task.list.push(...recs);DB.chk.list.push(...cks);render();
+  guard(async()=>{await put("task",recs);if(cks.length)await put("chk",cks)},recs.length>1?`Added for ${recs.length} days`:"Task added")}
 
 // ---- task detail ----
 function openDetail(id){openId=id;renderDetail();openSheet("sDetail")}
@@ -720,7 +723,7 @@ function renderDetail(){const t=taskBy(openId);if(!t){closeSheet();return}
   <div class="dtime${live?" on":""}"><div class="dv"><small>${live?"Checked in since "+esc(to12(new Date(run.startAt).getHours()*60+new Date(run.startAt).getMinutes())):"Total time on this task"}</small><b ${live?"data-dclk":""}>${live?C.clock(now()-run.startAt):dur(tot)}</b><small>${ss.length} session${ss.length===1?"":"s"}${live?" · "+dur(tot)+" in all":""}</small></div>${t.status!=="Completed"?`<button type="button" class="btn ${live?"gold":""}" data-play="${esc(t.id)}">${live?I.stop+"Check out":I.play+"Check in"}</button>`:""}</div>
   ${ss.length?`<div class="slist">${ss.map(s=>{const a=s.startAt?new Date(s.startAt):null;const ci=s.cin!=null?s.cin:a?a.getHours()*60+a.getMinutes():null;return`<div class="srow"><span>${s.date?esc(fD(s.date,{day:"numeric",month:"short"}))+" · ":""}${ci!=null?esc(to12(ci)):""}${s.running?" · now":s.cout!=null?" to "+esc(to12(s.cout)):""}</span><b>${s.running?"live":dur(s.min)}</b>${s.running?"":`<button type="button" class="x" data-dsess="${esc(s.id)}" aria-label="Delete this session">${I.x}</button>`}</div>`}).join("")}</div>`:""}
   <span class="lbl fl">Checklist ${ck.length?`· ${ck.filter(c=>c.done).length} of ${ck.length}`:""}</span>
-  <div>${ck.map(c=>`<div class="ckrow"><button type="button" class="ck" data-ck="${esc(c.id)}" aria-pressed="${c.done}"><span class="bx">${c.done?I.check:""}</span><span class="cn">${esc(c.item)}</span></button><button type="button" class="ib sm" data-dck="${esc(c.id)}" aria-label="Remove ${esc(c.item)}">${I.x}</button></div>`).join("")||`<p class="note" style="margin:0">Break the task into steps.</p>`}</div>
+  <div>${ck.map(c=>`<div class="ckrow"><button type="button" class="ck" data-ck="${esc(c.id)}" aria-pressed="${c.done}"><span class="bx">${c.done?I.check:""}</span><span class="cn">${esc(c.item)}</span></button><button type="button" class="ib sm" data-dck="${esc(c.id)}" aria-label="Remove ${esc(c.item)}">${I.x}</button></div>`).join("")||`<p class="note" style="margin:0">No steps yet. Add one below.</p>`}</div>
   <div class="cadd"><input class="in" id="ckIn" maxlength="160" placeholder="Add a checklist item" autocomplete="off"><button type="button" class="btn gold" id="ckAdd" aria-label="Add item">${I.plus}</button></div>
   ${t.remarks?`<span class="lbl fl">Remarks</span><div class="rmk">${esc(t.remarks)}</div>`:""}
   ${pp.length?`<span class="lbl fl">Postponed ${pp.length}x</span><div class="rmk">${pp.map(p=>`${p.from?esc(fD(p.from,{day:"numeric",month:"short"})):""} to ${p.to?esc(fD(p.to,{day:"numeric",month:"short"})):""}: ${esc(p.remark)}`).join("\n")}</div>`:""}
