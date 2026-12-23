@@ -595,7 +595,9 @@ function card(t,opt={}){const ck=chkOf(t.id),dn=ck.filter(c=>c.done).length,m=mi
 // ===== Today =====
 // today also keeps earlier tasks you finished today, so they show under Completed
 function dayTasks(d){const k=key(d),isT=k===key(today());return sortTasks(tasks().filter(t=>t.k===k||(isT&&(isOver(t)||(t.status==="Completed"&&String(t.finishedAt||"").slice(0,10)===k)))))}
-function renderToday(){const d=addDays(today(),dayOff),isT=dayOff===0,all=dayTasks(d),list=all;
+// a finished one-time task leaves the Today board 15 minutes after it's done; it stays in the sheet, the week view and the scores
+const cleared=t=>{if(t.status!=="Completed"||t.repeat==="Repeating"||t.series)return false;const f=C.parseStamp(t.finishedAt);return !f||now()-f>15*60000};
+function renderToday(){const d=addDays(today(),dayOff),isT=dayOff===0,all=dayTasks(d),list=all.filter(t=>!cleared(t)),gone=all.length-list.length;
   const sc=C.score(all,chkOf),done=all.filter(t=>t.status==="Completed").length,over=all.filter(isOver).length;
   const mins=DB.sess.list.filter(s=>s.date&&key(s.date)===key(d)).reduce((a,s)=>a+C.minsOf(s,now()),0);
   const run=running(),rt=run&&taskBy(run.task);
@@ -603,7 +605,7 @@ function renderToday(){const d=addDays(today(),dayOff),isT=dayOff===0,all=dayTas
   h+=`<div class="card"><div class="hero"><div class="ring sm" style="--p:${sc||0}"><div><b>${sc==null?"0":sc}%</b></div></div><div><h2>${all.length?`${done} of ${all.length} done`:isT?"Nothing planned yet":"No tasks"}</h2>${mins>=1?`<p class="note" style="margin-top:4px">${dur(mins)} logged</p>`:""}</div></div></div>`;
   if(over)h+=`<div class="warn">${I.alert}<span>${over} from earlier ${over>1?"aren't":"isn't"} done. Do ${over>1?"them":"it"} first, or postpone.</span></div>`;
   if(rt)h+=`<div class="live"><div class="lt"><small>Checked in</small><b>${esc(rt.name)}</b></div><span class="clk" data-clk>${C.clock(now()-run.startAt)}</span><button type="button" class="btn gold" data-play="${esc(rt.id)}">${I.stop}Stop</button></div>`;
-  h+=`<div class="board" data-board="status">${C.STATS.map(s=>{const cs=list.filter(t=>t.status===s);return`<div class="list" data-drop="status:${esc(s)}"><div class="lh"><i style="--c:${SCOL[s]}"></i>${esc(s)}<span>${cs.length}</span></div><div class="cards">${cs.map(t=>card(t)).join("")||`<p class="empty">Drop here</p>`}</div>${s==="Yet to Start"?`<button type="button" class="addc" data-new="${key(d)}">${I.plus}Add a task</button>`:""}</div>`}).join("")}</div>`;
+  h+=`<div class="board" data-board="status">${C.STATS.map(s=>{const cs=list.filter(t=>t.status===s);return`<div class="list" data-drop="status:${esc(s)}"><div class="lh"><i style="--c:${SCOL[s]}"></i>${esc(s)}<span>${cs.length}</span></div><div class="cards">${cs.map(t=>card(t)).join("")||(s==="Completed"&&gone?"":`<p class="empty">Drop here</p>`)}${s==="Completed"&&gone?`<p class="empty">${gone} done and moved to your week view</p>`:""}</div>${s==="Yet to Start"?`<button type="button" class="addc" data-new="${key(d)}">${I.plus}Add a task</button>`:""}</div>`}).join("")}</div>`;
   $("pToday").innerHTML=h}
 
 // ===== Week (a goal week: days 1-7, 8-14, 15-21, 22 to the end) =====
@@ -1046,7 +1048,7 @@ function soloMcp(){const url=localStorage.getItem("tempo.url"),k=localStorage.ge
   mcp=m;sync("saving");await loadAll().catch(e=>{setState(errText(e));sync("error")});rollOver().catch(()=>{});
   const refresh=()=>{if(!busy&&!drag&&!lp&&!document.querySelector(".sheet.on")&&document.visibilityState==="visible")loadAll().catch(()=>{})};
   setInterval(refresh,120000);document.addEventListener("visibilitychange",refresh);
-  let day=key(today());setInterval(()=>{if(key(today())!==day){day=key(today());dayOff=0;planOff=0;render();rollOver().catch(()=>{})}},60000);
+  let day=key(today());setInterval(()=>{if(key(today())!==day){day=key(today());dayOff=0;planOff=0;render();rollOver().catch(()=>{})}else if(!busy&&!drag&&!lp&&!picked&&document.visibilityState==="visible")renderToday()},60000);
 }).catch(()=>{setState("Couldn't connect to your sheet from here.");sync("error")});
 addEventListener("claude:export",e=>e.detail.setRows("#pToday",tasks().map(t=>({Date:t.k,Task:t.name,Category:C.CATN[t.cat],Priority:t.pri,Status:t.status,Start:t.start!=null?to12(t.start):"",End:t.end!=null?to12(t.end):"","Time spent":dur(minsTask(t.id)),Postponed:String(t.post||0)}))));
 }
