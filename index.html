@@ -836,6 +836,12 @@ function delTask(id){const t=taskBy(id);if(!t)return;
 // ---- postpone with a remark ----
 function openPost(id){const t=taskBy(id);if(!t)return;openId=null;form={postId:id};const to=C.postponeTo(t.date,today());
   $("pInfo").textContent=`"${t.name}" moves to the top of the day you pick. It's never skipped.`;$("pRem").value="";$("pTo").value=key(to);$("pTo").min=key(today());$("pErr").textContent="";openSheet("sPost");setTimeout(()=>$("pRem").focus(),340)}
+// a task not done by the end of its day moves on to today by itself, and the move is logged as a postpone
+let rolling=false;
+async function rollOver(){if(rolling||busy)return;const tk=key(today()),pick=()=>tasks().filter(t=>t.k<tk&&t.status!=="Completed"&&!t.series);if(!pick().length)return;rolling=true;
+  try{await guard(async()=>{await read("task");const due=pick();if(!due.length)return;const to=today(),stamp=new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
+    const nts=due.map(t=>({...t,date:to,k:tk,post:(t.post||0)+1,remarks:(t.remarks?t.remarks+"\n":"")+`Moved on from ${fD(t.date)}: not done that day`}));
+    await put("task",nts);await put("post",nts.map((n,i)=>({id:newId("p"),task:n.id,tname:n.name,from:due[i].date,to,remark:"Not done that day, moved on automatically",logged:stamp})))},pick().length===1?"1 task from earlier moved to today":pick().length+" tasks from earlier moved to today")}finally{rolling=false}}
 function savePost(){const id=form&&form.postId,t=taskBy(id);if(!t)return;const rem=$("pRem").value.trim(),to=C.parseDate($("pTo").value);
   if(!rem){$("pErr").textContent="Add a short remark on why it isn't done.";return}if(!to||key(to)<key(today())){$("pErr").textContent="Pick today or a later day.";return}
   const from=t.date,stamp=new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
@@ -1036,10 +1042,10 @@ function soloMcp(){const url=localStorage.getItem("tempo.url"),k=localStorage.ge
     if(r.error){const er=new Error(r.error);er.code=r.error==="Not allowed"?"tool_error":"upstream_error";throw er}return{payload:r.payload}}})}
 (SOLO?soloMcp():window.claude.use("mcp")).then(async m=>{
   if(!m){if(!SOLO){setState("Open this page on claude.ai, signed in, to connect it to your sheet.");sync("error")}return}
-  mcp=m;sync("saving");await loadAll().catch(e=>{setState(errText(e));sync("error")});
+  mcp=m;sync("saving");await loadAll().catch(e=>{setState(errText(e));sync("error")});rollOver().catch(()=>{});
   const refresh=()=>{if(!busy&&!drag&&!lp&&!document.querySelector(".sheet.on")&&document.visibilityState==="visible")loadAll().catch(()=>{})};
   setInterval(refresh,120000);document.addEventListener("visibilitychange",refresh);
-  let day=key(today());setInterval(()=>{if(key(today())!==day){day=key(today());dayOff=0;planOff=0;render()}},60000);
+  let day=key(today());setInterval(()=>{if(key(today())!==day){day=key(today());dayOff=0;planOff=0;render();rollOver().catch(()=>{})}},60000);
 }).catch(()=>{setState("Couldn't connect to your sheet from here.");sync("error")});
 addEventListener("claude:export",e=>e.detail.setRows("#pToday",tasks().map(t=>({Date:t.k,Task:t.name,Category:C.CATN[t.cat],Priority:t.pri,Status:t.status,Start:t.start!=null?to12(t.start):"",End:t.end!=null?to12(t.end):"","Time spent":dur(minsTask(t.id)),Postponed:String(t.post||0)}))));
 }
