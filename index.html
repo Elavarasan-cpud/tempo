@@ -842,7 +842,7 @@ const ROLL_FROM="2026-12-24";let rolling=false;
 async function rollOver(){if(rolling||busy)return;const tk=key(today()),pick=()=>tasks().filter(t=>t.k>=ROLL_FROM&&t.k<tk&&t.status!=="Completed"&&!t.series);if(!pick().length)return;rolling=true;
   try{await guard(async()=>{await read("task");const due=pick();if(!due.length)return;const to=today(),stamp=new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
     const nts=due.map(t=>({...t,date:to,k:tk,post:(t.post||0)+1,remarks:(t.remarks?t.remarks+"\n":"")+`Moved on from ${fD(t.date)}: not done that day`}));
-    await put("task",nts);await put("post",nts.map((n,i)=>({id:newId("p"),task:n.id,tname:n.name,from:due[i].date,to,remark:"Not done that day, moved on automatically",logged:stamp})))},pick().length===1?"1 task from earlier moved to today":pick().length+" tasks from earlier moved to today")}finally{rolling=false}}
+    await put("task",nts);await put("post",nts.map((n,i)=>({id:newId("p"),task:n.id,tname:n.name,from:due[i].date,to,remark:"Not done that day, moved on automatically",logged:stamp})));for(const n of nts){if(n.event){try{await calMove(n)}catch{}}}},pick().length===1?"1 task from earlier moved to today":pick().length+" tasks from earlier moved to today")}finally{rolling=false}}
 function savePost(){const id=form&&form.postId,t=taskBy(id);if(!t)return;const rem=$("pRem").value.trim(),to=C.parseDate($("pTo").value);
   if(!rem){$("pErr").textContent="Add a short remark on why it isn't done.";return}if(!to||key(to)<key(today())){$("pErr").textContent="Pick today or a later day.";return}
   const from=t.date,stamp=new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
