@@ -593,7 +593,8 @@ function card(t,opt={}){const ck=chkOf(t.id),dn=ck.filter(c=>c.done).length,m=mi
   ${ck.length&&t.status!=="Completed"?`<div class="tcl"><i style="width:${Math.round(dn*100/ck.length)}%"></i></div>`:""}</article>`}
 
 // ===== Today =====
-function dayTasks(d){const k=key(d),isT=k===key(today());return sortTasks(tasks().filter(t=>t.k===k||(isT&&isOver(t))))}
+// today also keeps earlier tasks you finished today, so they show under Completed
+function dayTasks(d){const k=key(d),isT=k===key(today());return sortTasks(tasks().filter(t=>t.k===k||(isT&&(isOver(t)||(t.status==="Completed"&&String(t.finishedAt||"").slice(0,10)===k)))))}
 function renderToday(){const d=addDays(today(),dayOff),isT=dayOff===0,all=dayTasks(d),list=all;
   const sc=C.score(all,chkOf),done=all.filter(t=>t.status==="Completed").length,over=all.filter(isOver).length;
   const mins=DB.sess.list.filter(s=>s.date&&key(s.date)===key(d)).reduce((a,s)=>a+C.minsOf(s,now()),0);
