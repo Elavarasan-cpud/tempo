@@ -837,8 +837,9 @@ function delTask(id){const t=taskBy(id);if(!t)return;
 function openPost(id){const t=taskBy(id);if(!t)return;openId=null;form={postId:id};const to=C.postponeTo(t.date,today());
   $("pInfo").textContent=`"${t.name}" moves to the top of the day you pick. It's never skipped.`;$("pRem").value="";$("pTo").value=key(to);$("pTo").min=key(today());$("pErr").textContent="";openSheet("sPost");setTimeout(()=>$("pRem").focus(),340)}
 // a task not done by the end of its day moves on to today by itself, and the move is logged as a postpone
-let rolling=false;
-async function rollOver(){if(rolling||busy)return;const tk=key(today()),pick=()=>tasks().filter(t=>t.k<tk&&t.status!=="Completed"&&!t.series);if(!pick().length)return;rolling=true;
+// Ela asked for this to start with tasks dated from Thu 24 Dec 2026; earlier days they update themselves
+const ROLL_FROM="2026-12-24";let rolling=false;
+async function rollOver(){if(rolling||busy)return;const tk=key(today()),pick=()=>tasks().filter(t=>t.k>=ROLL_FROM&&t.k<tk&&t.status!=="Completed"&&!t.series);if(!pick().length)return;rolling=true;
   try{await guard(async()=>{await read("task");const due=pick();if(!due.length)return;const to=today(),stamp=new Date().toLocaleString("en-IN",{day:"numeric",month:"short",year:"numeric",hour:"numeric",minute:"2-digit"});
     const nts=due.map(t=>({...t,date:to,k:tk,post:(t.post||0)+1,remarks:(t.remarks?t.remarks+"\n":"")+`Moved on from ${fD(t.date)}: not done that day`}));
     await put("task",nts);await put("post",nts.map((n,i)=>({id:newId("p"),task:n.id,tname:n.name,from:due[i].date,to,remark:"Not done that day, moved on automatically",logged:stamp})))},pick().length===1?"1 task from earlier moved to today":pick().length+" tasks from earlier moved to today")}finally{rolling=false}}
