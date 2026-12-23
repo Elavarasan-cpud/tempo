@@ -159,6 +159,10 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .blk.lift{opacity:.3}
 .nowl{position:absolute;left:52px;right:0;height:2px;background:var(--red);z-index:3;pointer-events:none}
 .nowl::before{content:"";position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--red)}
+.tc,.blk{-webkit-touch-callout:none}
+.pickbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--tab) + 20px + env(safe-area-inset-bottom));z-index:60;display:flex;align-items:center;gap:10px;background:#111;color:#fff;border-radius:16px;padding:8px 8px 8px 16px;font-weight:700;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);max-width:calc(100vw - 32px)}
+.pickbar button{background:#fff;color:#111;border-radius:10px;padding:8px 12px;font-weight:700}
+.tc.overc{outline:2px dashed var(--ink);outline-offset:2px}
 .drop{position:absolute;left:60px;right:8px;border-radius:12px;border:2px dashed var(--ink);background:var(--acs);pointer-events:none;z-index:4;font-size:12px;font-weight:800;color:var(--ink);padding:4px 8px}
 .swapbar{margin:10px 16px 0;padding:10px 14px;border-radius:14px;background:var(--acs);color:var(--ink);font-weight:700;font-size:14px}
 /* goals */
@@ -531,7 +535,7 @@ function unwrap(r){if(r&&r.isError){const t=(r.content||[]).find(b=>b.type==="te
 const sheets=async(tool,input)=>unwrap(await mcp.callTool("Google Sheets",tool,{spreadsheetId:SID,...input}));
 const calendar=async(tool,input)=>unwrap(await mcp.callTool("Google Calendar",tool,input));
 const vals=r=>(r&&(r.values||(r.content&&r.content.values)))||[];
-async function read(k){const t=TB[k];DB[k]=t.p(vals(await sheets("get_values",{range:t.n+"!"+t.r})));return DB[k]}
+async function read(k){const t=TB[k];try{DB[k]=t.p(vals(await sheets("get_values",{range:t.n+"!"+t.r})))}catch(e){if(k!=="blk")throw e;DB[k]=DB[k]||t.p([])}return DB[k]}
 async function loadAll(){await Promise.all(Object.keys(TB).map(read));loaded=true;setState("");render();sync("saved")}
 // cells
 const S=v=>({userEnteredValue:{stringValue:v==null?"":String(v)}});
@@ -568,7 +572,7 @@ const sessOf=id=>DB.sess.list.filter(s=>s.task===id);
 const running=()=>DB.sess.list.find(s=>s.running&&s.startAt);
 const minsTask=id=>sessOf(id).reduce((a,s)=>a+C.minsOf(s,now()),0);
 const isOver=t=>t.status!=="Completed"&&t.k<key(today());
-const sortTasks=a=>a.slice().sort((x,y)=>(isOver(y)-isOver(x))||((y.post>0)-(x.post>0))||(PI[x.pri]-PI[y.pri])||((x.start??9999)-(y.start??9999))||x.name.localeCompare(y.name));
+const sortTasks=a=>a.slice().sort((x,y)=>(isOver(y)-isOver(x))||((y.post>0)-(x.post>0))||((x.order??1e9)-(y.order??1e9))||(PI[x.pri]-PI[y.pri])||((x.start??9999)-(y.start??9999))||x.name.localeCompare(y.name));
 const goals=()=>DB.goal.list;
 const monthGoals=mk=>goals().filter(g=>g.level==="Month"&&g.mk===mk);
 const weekGoalsOf=id=>goals().filter(g=>g.level==="Week"&&g.parent===id).sort((a,b)=>a.week-b.week);
@@ -576,7 +580,7 @@ const goalBy=id=>goals().find(g=>g.id===id);
 const mkOf=d=>d.getFullYear()+"-"+C.pad(d.getMonth()+1);
 
 // ===== view state =====
-let dayOff=0,cat="All",wc=null,planOff=0,gMon=null,swapMode=false,swapSel=null;
+let dayOff=0,cat="All",wc=null,planOff=0,gMon=null,swapMode=false,swapSel=null;let picked=null;const qesc=v=>String(v).replace(/["\\]/g,"\\$&");
 function catChips(){return`<div class="chips" role="group" aria-label="Category">${["All",...C.CATS].map(c=>`<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${c===cat}" style="--c:${CCOL[c]||"var(--ac)"}">${c==="All"?"":"<i></i>"}${esc(c==="All"?"All work":C.CATN[c])}</button>`).join("")}</div>`}
 const inCat=t=>cat==="All"||t.cat===cat;
 
@@ -694,7 +698,7 @@ function renderHabits(){const d=addDays(today(),habOff),k=key(d),isT=habOff===0,
   h+=`<div style="margin:0 16px"><button type="button" class="btn full" data-hnew="1">${I.plus}Add a habit</button></div>`;
   $("pHabits").innerHTML=h}
 
-function render(){if(!$("pToday"))return;renderToday();renderWeek();renderPlan();renderGoals();renderHabits();renderDash();
+function render(){if(!$("pToday"))return;renderToday();renderWeek();renderPlan();renderGoals();renderHabits();renderDash();if(picked)document.querySelectorAll(`[data-tid="${qesc(picked.id)}"].tc,[data-blk="${qesc(picked.id)}"]`).forEach(x=>x.classList.add("lift"));
   const d=new Date();$("sub").textContent=d.toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"});
   if(!planScrolled&&loaded){planScrolled=true;requestAnimationFrame(scrollPlanToNow)}
   if(openId&&$("sDetail").classList.contains("on"))renderDetail()}
@@ -884,15 +888,16 @@ let drag=null,lp=null;
 function startDrag(el,x,y,kind){const r=el.getBoundingClientRect();const g=el.cloneNode(true);g.classList.add("ghost");g.classList.remove("lift");
   if(kind==="blk"){g.style.width=r.width+"px";g.style.height=r.height+"px";g.style.transform="scale(1.03)"}
   document.body.appendChild(g);el.classList.add("lift");document.body.classList.add("dragging");
-  drag={el,g,kind,id:el.dataset.tid||el.dataset.blk,dx:x-r.left,dy:y-r.top,x,y,target:null,min:null};moveDrag(x,y);if(navigator.vibrate)navigator.vibrate(12)}
-function moveDrag(x,y){const d=drag;if(!d)return;d.x=x;d.y=y;d.g.style.left=(x-d.dx)+"px";d.g.style.top=(y-d.dy)+"px";
-  if(d.kind==="tc"){const el=document.elementFromPoint(x,y),list=el&&el.closest("[data-drop]");document.querySelectorAll(".list.over").forEach(l=>l!==list&&l.classList.remove("over"));if(list)list.classList.add("over");d.target=list?list.dataset.drop:null;
+  drag={el,g,kind,id:el.dataset.tid||el.dataset.blk,dx:x-r.left,dy:y-r.top,x,y,sx:x,sy:y,touch:!!(lp&&lp.touch),moved:false,target:null,min:null,over:null};moveDrag(x,y);if(navigator.vibrate)navigator.vibrate(12)}
+function moveDrag(x,y){const d=drag;if(!d)return;d.x=x;d.y=y;d.last=Date.now();if(Math.hypot(x-d.sx,y-d.sy)>12)d.moved=true;d.g.style.left=(x-d.dx)+"px";d.g.style.top=(y-d.dy)+"px";
+  if(d.kind==="tc"){const el=document.elementFromPoint(x,y),list=el&&el.closest("[data-drop]");document.querySelectorAll(".list.over").forEach(l=>l!==list&&l.classList.remove("over"));if(list)list.classList.add("over");d.target=list?list.dataset.drop:null;const oc=el&&el.closest(".tc");document.querySelectorAll(".tc.overc").forEach(c=>c!==oc&&c.classList.remove("overc"));d.over=oc&&oc!==d.el&&list&&list===d.el.closest("[data-drop]")?oc.dataset.tid:null;if(d.over)oc.classList.add("overc");
     const b=el&&el.closest(".board")||d.el.closest(".board");if(b){const br=b.getBoundingClientRect();if(x>br.right-50)b.scrollLeft+=14;else if(x<br.left+50)b.scrollLeft-=14}}
   else{const tl=$("tl"),lane=$("lane");if(!tl)return;const r=lane.getBoundingClientRect();let m=Math.round((y-d.dy-r.top)/15)*15;m=Math.max(0,Math.min(1425,m));d.min=m;
     let ph=$("dropph");if(!ph){ph=document.createElement("div");ph.id="dropph";ph.className="drop";tl.appendChild(ph)}const t=taskBy(d.id),len=t&&t.end!=null?((t.end-t.start)+1440)%1440||60:60;ph.style.top=m+"px";ph.style.height=Math.max(20,len)+"px";ph.textContent=to12(m);
     const pg=$("pPlan"),pr=pg.getBoundingClientRect();if(y>pr.bottom-90)pg.scrollTop+=12;else if(y<pr.top+40)pg.scrollTop-=12}}
-function endDrag(cancel){const d=drag;if(!d)return;drag=null;d.g.remove();d.el.classList.remove("lift");document.body.classList.remove("dragging");document.querySelectorAll(".list.over").forEach(l=>l.classList.remove("over"));const ph=$("dropph");if(ph)ph.remove();
+function endDrag(cancel){const d=drag;if(!d)return;drag=null;d.g.remove();d.el.classList.remove("lift");document.body.classList.remove("dragging");document.querySelectorAll(".list.over").forEach(l=>l.classList.remove("over"));document.querySelectorAll(".tc.overc").forEach(c=>c.classList.remove("overc"));const ph=$("dropph");if(ph)ph.remove();
   if(cancel)return;suppressClick=true;setTimeout(()=>suppressClick=false,60);
+  if(d.kind==="tc"&&d.over){swapCards(d.id,d.over);return}
   if(d.kind==="tc"&&d.target){const[t,v]=[d.target.slice(0,d.target.indexOf(":")),d.target.slice(d.target.indexOf(":")+1)];if(t==="status")setStatus(d.id,v);else if(t==="date")moveDate(d.id,v)}
   else if(d.kind==="blk"&&d.min!=null){const tk=taskBy(d.id);if(tk&&tk.start!==d.min)moveTime(d.id,d.min)}}
 let suppressClick=false;
@@ -902,9 +907,27 @@ document.addEventListener("pointerdown",e=>{if(e.button>0||busy>3)return;const e
 document.addEventListener("pointermove",e=>{if(drag){e.preventDefault();moveDrag(e.clientX,e.clientY);return}
   if(!lp)return;lp.x=e.clientX;lp.y=e.clientY;const dist=Math.hypot(e.clientX-lp.x0,e.clientY-lp.y0);
   if(!lp.touch&&dist>6){clearTimeout(lp.t);const l=lp;lp=null;startDrag(l.el,e.clientX,e.clientY,l.kind)}else if(lp.touch&&dist>10){clearTimeout(lp.t);lp=null}},{passive:false});
-document.addEventListener("touchmove",e=>{if(drag)e.preventDefault()},{passive:false});
-document.addEventListener("pointerup",()=>{if(lp){clearTimeout(lp.t);lp=null}if(drag)endDrag(false)});
-document.addEventListener("pointercancel",()=>{if(lp){clearTimeout(lp.t);lp=null}if(drag)endDrag(true)});
+// phones: once a card is lifted, the finger moves it; touch events keep working inside apps that take over pointer events
+document.addEventListener("touchmove",e=>{if(!drag)return;e.preventDefault();const t=e.touches[0];if(t){drag.moved=drag.moved||Math.hypot(t.clientX-drag.sx,t.clientY-drag.sy)>12;moveDrag(t.clientX,t.clientY)}},{passive:false});
+document.addEventListener("touchend",e=>{if(!drag||!drag.touch)return;const t=e.changedTouches[0];if(t)moveDrag(t.clientX,t.clientY);finishTouch()});
+function finishTouch(){const d=drag;if(!d)return;if(d.moved)endDrag(false);else{const el=d.el,kind=d.kind,id=d.id;endDrag(true);pickUp(el,kind,id)}}
+document.addEventListener("pointerup",e=>{if(lp){clearTimeout(lp.t);lp=null}if(!drag)return;if(drag.touch){finishTouch();return}endDrag(false)});
+document.addEventListener("pointercancel",()=>{if(lp){clearTimeout(lp.t);lp=null}if(drag&&drag.touch){const d=drag;d.cancelled=true;const chk=()=>{if(drag!==d)return;if(Date.now()-(d.last||0)>800)finishTouch();else setTimeout(chk,300)};setTimeout(chk,900);return}if(drag)endDrag(true)});
+// tap to place: after a long press, the card stays picked up until a tap says where it goes
+
+function pickUp(el,kind,id){picked={kind,id};suppressClick=true;setTimeout(()=>suppressClick=false,350);document.querySelectorAll(".pickbar").forEach(b=>b.remove());const b=document.createElement("div");b.className="pickbar";b.innerHTML=`<span>${kind==="tc"?"Tap a list, or a card to swap with":"Tap the new time"}</span><button type="button" id="pickCancel">Cancel</button>`;document.body.appendChild(b);render()}
+function dropPicked(){picked=null;document.querySelectorAll(".pickbar").forEach(b=>b.remove());render()}
+document.addEventListener("click",e=>{if(!picked||suppressClick)return;e.preventDefault();e.stopPropagation();const p=picked;
+  if(e.target.closest("#pickCancel")){dropPicked();return}
+  if(p.kind==="tc"){const oc=e.target.closest(".tc"),list=e.target.closest("[data-drop]"),src=document.querySelector(`.tc[data-tid="${qesc(p.id)}"]`),same=!!(oc&&src&&list&&src.closest("[data-drop]")===list);const ot=oc&&oc.dataset.tid;dropPicked();
+    if(same&&ot&&ot!==p.id){swapCards(p.id,ot);return}
+    if(list){const v=list.dataset.drop,i=v.indexOf(":"),t=v.slice(0,i),val=v.slice(i+1);if(t==="status")setStatus(p.id,val);else if(t==="date")moveDate(p.id,val)}return}
+  const lane=$("lane");dropPicked();if(!lane)return;const r=lane.getBoundingClientRect();if(e.clientY<r.top||e.clientY>r.bottom)return;const m=Math.max(0,Math.min(1425,Math.round((e.clientY-r.top)/15)*15));const tk=taskBy(p.id);if(tk&&tk.start!==m)moveTime(p.id,m)},true);
+// swap two cards in the same list: they trade places, and the order is saved to the sheet
+function swapCards(a,b){const ea=document.querySelector(`.tc[data-tid="${qesc(a)}"]`),list=ea&&ea.closest("[data-drop]");if(!list)return;
+  const ids=[...list.querySelectorAll(".tc[data-tid]")].map(c=>c.dataset.tid),ia=ids.indexOf(a),ib=ids.indexOf(b);if(ia<0||ib<0)return;[ids[ia],ids[ib]]=[ids[ib],ids[ia]];
+  const before=ids.map(id=>({id,order:taskBy(id)?.order}));const ch=[];ids.forEach((id,i)=>{const t=taskBy(id);if(t&&t.order!==i+1){t.order=i+1;ch.push(t)}});if(!ch.length)return;render();
+  guard(async()=>{await put("task",ch.map(t=>({...t})))},"Swapped",()=>{const back=[];before.forEach(x=>{const t=taskBy(x.id);if(t){t.order=x.order;back.push(t)}});render();guard(async()=>{await put("task",back.map(t=>({...t})))},"Put back")})}
 document.addEventListener("contextmenu",e=>{if(e.target.closest(".tc,.blk"))e.preventDefault()});
 
 // ===== clicks =====
@@ -1009,7 +1032,7 @@ function soloMcp(){const url=localStorage.getItem("tempo.url"),k=localStorage.ge
   return Promise.resolve({callTool:async(server,tool,input)=>{const{spreadsheetId,...rest}=input||{};let r;
     try{r=await soloPost(url,k,server,tool,server==="Google Sheets"?rest:input)}catch(e){const er=new Error("No internet, so that didn't reach your sheet.");er.code="server_unavailable";throw er}
     if(r.error==="Wrong key"){setTimeout(()=>soloSetup("Your key didn't match. Paste it again."),0);const er=new Error("Wrong key");er.code="not_granted";throw er}
-    if(r.error){const er=new Error(r.error);er.code="upstream_error";throw er}return{payload:r.payload}}})}
+    if(r.error){const er=new Error(r.error);er.code=r.error==="Not allowed"?"tool_error":"upstream_error";throw er}return{payload:r.payload}}})}
 (SOLO?soloMcp():window.claude.use("mcp")).then(async m=>{
   if(!m){if(!SOLO){setState("Open this page on claude.ai, signed in, to connect it to your sheet.");sync("error")}return}
   mcp=m;sync("saving");await loadAll().catch(e=>{setState(errText(e));sync("error")});
